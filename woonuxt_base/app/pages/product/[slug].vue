@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { StockStatusEnum, ProductTypesEnum, type AddToCartInput, type ProductAttributeInput } from '#gql/default';
 import type { ProductDetail, Variation, VariationAttribute } from '#types/gql';
-import { useRoute } from 'vue-router'
+
 
 const route = useRoute();
 const { storeSettings } = useAppConfig();
@@ -10,10 +10,11 @@ const { frontEndUrl, getErrorMessage } = useHelpers();
 const { t } = useI18n();
 const { formatProduct, track } = useTracking();
 
+definePageMeta({ key: route => route.path });
 const slug = route.params.slug as string;
 
-// ✅ 1. PAS DE 'AWAIT' ICI : Cela permet au composant de rendre le Skeleton immédiatement
-const { data, error, pending } = useAsyncGql('getProduct', { slug, frontEndUrl });
+// Attendre les données produit pour le rendu SSR.
+const { data, error, pending } = await useAsyncGql('getProduct', { slug, frontEndUrl });
 
 // On utilise un computed pour que 'product' soit réactif dès que 'data' arrive
 const product = computed<ProductDetail | null>(() => data.value?.product ?? null);
@@ -42,7 +43,9 @@ const decrementQuantity = () => {
 
 // ✅ Sécurité : corrige automatiquement si l'utilisateur tape un chiffre > 5 manuellement
 watch(quantity, (newVal) => {
-  if (newVal > MAX_QTY) {
+  if (!Number.isFinite(newVal)) {
+    quantity.value = 1;
+  } else if (newVal > MAX_QTY) {
     quantity.value = MAX_QTY;
   } else if (newVal < 1 || newVal === null ) {
     quantity.value = 1;
@@ -197,7 +200,7 @@ const averageRating = computed(() => product.value?.averageRating ?? 0);
 const reviewCount = computed(() => product.value?.reviewCount ?? 0);
 
 const selectProductInput = computed<AddToCartInput>(() => {
-  const input: AddToCartInput = { productId: displayProduct.value.databaseId, quantity: quantity.value };
+  const input: AddToCartInput = { productId: product.value!.databaseId, quantity: quantity.value };
   if (activeVariation.value) input.variationId = activeVariation.value.databaseId;
   else if (attrValues.value.length) input.variation = attrValues.value;
   return input;
@@ -266,23 +269,21 @@ onUnmounted(() => {
 // ==========================================
 // TRACKING GA4
 // ==========================================
-let hasTrackedViewItem = false;
-
-watch(() => displayProduct.value?.databaseId, (newId) => {
-  if (newId && !hasTrackedViewItem && !pending.value) {
-    const item = formatProduct(displayProduct.value!, 1);
+let trackedProductId: number | null = null;
+onMounted(() => {
+  watch([() => product.value?.databaseId, pending], ([id, loading]) => {
+    if (!id || loading || trackedProductId === id || !displayProduct.value) return;
+    const item = formatProduct(displayProduct.value, 1);
     track('view_item', { value: item.price, items: [item] });
-    hasTrackedViewItem = true;
-  }
-}, { immediate: true });
-
-watch(() => route.fullPath, () => { hasTrackedViewItem = false; });
+    trackedProductId = id;
+  }, { immediate: true });
+});
 
 // ==========================================
 // ACTIONS
 // ==========================================
 const handleAddToCart = async (): Promise<void> => {
-  if (!product.value) return;
+  if (!product.value || disabledAddToCart.value) return;
   const item = formatProduct(displayProduct.value, quantity.value);
   try {
     await addToCart(selectProductInput.value, { product: product.value, variation: activeVariation.value });
@@ -294,7 +295,7 @@ const handleAddToCart = async (): Promise<void> => {
 };
 
 const handleBuyNow = async (): Promise<void> => {
-  if (!product.value) return;
+  if (!product.value || disabledAddToCart.value) return;
   const item = formatProduct(displayProduct.value, quantity.value);
   try {
     await addToCart(selectProductInput.value, { product: product.value, variation: activeVariation.value });
@@ -316,7 +317,10 @@ const updateSelectedVariations = (variations: VariationAttribute[]): void => {
     variations.forEach((v) => { if (v.name && v.value) query[v.name] = v.value; });
     if (activeVariation.value?.databaseId) query.variationId = String(activeVariation.value.databaseId);
     const url = new URL(window.location.href);
-    url.search = new URLSearchParams(query).toString();
+    // Conserver les paramètres d’attribution Facebook et UTM.
+    const attributeKeys = product.value?.attributes?.nodes?.map(a => toSelectionName(a?.name)) ?? [];
+    for (const key of [...attributeKeys, 'variationId', 'variation']) url.searchParams.delete(key);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     window.history.replaceState({ ...window.history.state }, '', url.toString());
   }
 };
@@ -325,10 +329,10 @@ const updateSelectedVariations = (variations: VariationAttribute[]): void => {
 // SEO OPTIMISÉ
 // ==========================================
 const siteName = 'Much.ma';
-const canonicalUrl = computed(() => `https://www.much.ma/product/${route.params.slug}`);
+const canonicalUrl = computed(() => `https://much.ma/product/${route.params.slug}`);
 const seoTitle = computed(() => `${product.value?.name || 'Chargement...'} | Much.ma`);
 const seoDescription = computed(() => `${product.value?.name || 'Découvrez nos produits'} – Much.ma : paiement à la livraison, livraison partout au Maroc`);
-const seoImage = computed(() => displayProduct.value?.image?.sourceUrl || 'https://www.much.ma/images/placeholder.jpg');
+const seoImage = computed(() => displayProduct.value?.image?.sourceUrl || 'https://much.ma/images/placeholder.jpg');
 
 useSeoMeta({
   title: seoTitle,
@@ -389,16 +393,18 @@ onMounted(() => {
   }, 500);
 
   // 🔥 Démarrer le compte à rebours si c'est une vente flash
-  if (isFlashSale.value) {
-    startFlashSaleCountdown();
-  }
+  watch(isFlashSale, (enabled) => {
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = null;
+    if (enabled) startFlashSaleCountdown();
+  }, { immediate: true });
 });
 // ==========================================
 // LIEN WHATSAPP
 // ==========================================
 const whatsappNumber = '212664401984';
 const whatsappMessage = computed(() => {
-  const productUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const productUrl = canonicalUrl.value;
   return `${productUrl}`;
 });
 const whatsappLink = computed(() => {
@@ -410,17 +416,17 @@ const whatsappLink = computed(() => {
   <main class="container relative py-6 xl:max-w-7xl">
     
     <!-- ✅ 2. SKELETON LOADER : S'affiche INSTANTANÉMENT pendant le chargement -->
-    <div v-if="pending" class="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24 animate-pulse">
+    <div v-if="pending && !product" class="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24">
       <!-- Skeleton Image -->
       <div class="relative w-full min-w-0">
         <div class="aspect-square w-full overflow-hidden rounded-xl bg-gray-100">
-          <div class="h-full w-full animate-pulse bg-gradient-to-r from-gray-200 via-gray-100 to-gray-200"></div>
+          <div class="h-full w-full bg-gradient-to-r from-gray-200 via-gray-100 to-gray-200"></div>
         </div>
         <div class="flex gap-2 mt-4">
-          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100 animate-pulse"></div>
-          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100 animate-pulse"></div>
-          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100 animate-pulse"></div>
-          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100 animate-pulse"></div>
+          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100"></div>
+          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100"></div>
+          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100"></div>
+          <div class="aspect-square w-20 shrink-0 rounded-lg bg-gray-100"></div>
         </div>
       </div>
 
@@ -471,6 +477,9 @@ const whatsappLink = computed(() => {
             v-else
             class="relative aspect-square w-full min-w-0 flex-shrink-0 snap-center md:snap-none rounded-xl object-contain skeleton"
             src="/images/placeholder.jpg"
+            width="640"
+            height="640"
+            loading="eager"
             :alt="product?.name || 'Product'"
             fetchpriority="high"
           />
@@ -496,7 +505,7 @@ const whatsappLink = computed(() => {
             </div>
  <!-- ✅ NOUVEAU : Badge et Compte à rebours Vente Flash -->
             <div v-if="isFlashSale" class="flex flex-wrap items-center gap-3 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
-              <span class="bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-lg uppercase tracking-wider shadow-sm animate-pulse">
+              <span class="bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-lg uppercase tracking-wider shadow-sm">
                 🔥 Vente Flash
               </span>
               <div class="flex items-center gap-1.5 text-red-700 font-bold font-mono text-lg md:text-xl">
@@ -622,6 +631,7 @@ const whatsappLink = computed(() => {
                     v-for="(category, index) in product.productCategories.nodes"
                     :key="category.databaseId"
                     :to="`/product-category/${decodeURIComponent(category?.slug || '')}`"
+                    no-prefetch
                     class="text-[#ff4f24] hover:underline"
                   >
                     {{ category.name }}<span v-if="index < product.productCategories.nodes.length - 1">,</span>
@@ -639,7 +649,7 @@ const whatsappLink = computed(() => {
       </div>
 
       <div v-if="product.description || product.reviews" class="my-8 md:my-12">
-        <ProductTabs :product />
+        <LazyProductTabs :product />
         <HookOutlet name="product.tabs.after" :ctx="{ product }" as="div" />
       </div>
       <!-- whtsp 
@@ -661,7 +671,7 @@ const whatsappLink = computed(() => {
     </div>
 
     <!-- ✅ 4. GESTION D'ERREUR -->
-    <div v-else-if="!pending && error" class="my-24 text-center text-gray-500">
+    <div v-else-if="!pending" class="my-24 text-center text-gray-500">
       {{ productLoadError }}
     </div>
   </main>
