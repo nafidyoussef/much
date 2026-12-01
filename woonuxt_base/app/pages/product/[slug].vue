@@ -324,7 +324,25 @@ const updateSelectedVariations = (variations: VariationAttribute[]): void => {
     window.history.replaceState({ ...window.history.state }, '', url.toString());
   }
 };
+// Raw WooCommerce prices are preferred to avoid currency formatting.
+const promotionPercent = computed(() => {
+  const target = priceTarget.value as any;
 
+  if (!target?.onSale || !target?.rawRegularPrice || !target?.rawSalePrice)
+    return 0;
+
+  const regular = parseFloat(
+    String(target.rawRegularPrice).replace(/[^0-9.]/g, '')
+  ) || 0;
+
+  const sale = parseFloat(
+    String(target.rawSalePrice).replace(/[^0-9.]/g, '')
+  ) || 0;
+
+  if (regular <= 0 || sale >= regular) return 0;
+
+  return Math.round(((regular - sale) / regular) * 100);
+});
 // ==========================================
 // SEO OPTIMISÉ
 // ==========================================
@@ -413,10 +431,10 @@ const whatsappLink = computed(() => {
 </script>
 
 <template>
-  <main class="container relative py-6 xl:max-w-7xl">
+  <main class="container relative py-2 md:py-6 xl:max-w-7xl">
     
     <!-- ✅ 2. SKELETON LOADER : S'affiche INSTANTANÉMENT pendant le chargement -->
-    <div v-if="pending && !product" class="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24">
+    <div v-if="pending && !product" class="grid grid-cols-1 gap-3 md:gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24">
       <!-- Skeleton Image -->
       <div class="relative w-full min-w-0">
         <div class="aspect-square w-full overflow-hidden rounded-xl bg-gray-100">
@@ -462,11 +480,11 @@ const whatsappLink = computed(() => {
     <div v-else-if="product">
       <Breadcrumb v-if="storeSettings.showBreadcrumbOnSingleProduct" :product class="mb-2" />
 
-      <div class="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24">
-        <div class="relative w-full min-w-0 overflow-x-auto snap-x snap-mandatory flex md:block scrollbar-hide">
+      <div class="grid grid-cols-1 gap-3 md:gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-24">
+        <div class="relative w-full min-w-0">
           <ProductImageGallery
             v-if="productImage"
-            class="relative w-full min-w-0 flex-shrink-0 snap-center md:snap-none md:w-auto"
+            class="relative w-full min-w-0"
             :main-image="productImage"
             :gallery="productGallery"
             :node="displayProduct"
@@ -483,28 +501,20 @@ const whatsappLink = computed(() => {
             :alt="product?.name || 'Product'"
             fetchpriority="high"
           />
-          <div class="md:hidden absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-1.5 pointer-events-none">
-            <div class="w-1.5 h-1.5 rounded-full bg-white/80 shadow-sm"></div>
-            <div class="w-1.5 h-1.5 rounded-full bg-white/40"></div>
-            <div class="w-1.5 h-1.5 rounded-full bg-white/40"></div>
-          </div>
+
         </div>
 
         <div class="w-full min-w-0 md:py-2">
-          <HookOutlet name="product.summary.beforeTitle" :ctx="{ product: displayProduct }" as="div" />
-          
-          <div class="mb-6">
-           
-
-            <div class="mb-4">
-              <span class="flex flex-wrap items-center gap-2 font-bold text-gray-900 leading-tight text-2xl md:text-3xl">
+          <div class="mb-3">
+            <div class="mb-2">
+              <h1 class="font-bold text-gray-900 leading-snug text-lg md:text-2xl break-words">
                 {{ displayProduct.name }}
-                <LazyWPAdminLink :link="`/wp-admin/post.php?post=${product.databaseId}&action=edit`" class="text-xs text-gray-400 hover:text-primary">Edit</LazyWPAdminLink>
-              </span>
-              <StarRating v-if="storeSettings.showReviews" :rating="averageRating" :count="reviewCount" class="mt-1.5" />
+              </h1>
+              <LazyWPAdminLink :link="`/wp-admin/post.php?post=${product.databaseId}&action=edit`" class="text-xs text-gray-400 hover:text-primary">Edit</LazyWPAdminLink>
+              <StarRating v-if="storeSettings.showReviews" :rating="averageRating" :count="reviewCount" class="mt-1" />
             </div>
  <!-- ✅ NOUVEAU : Badge et Compte à rebours Vente Flash -->
-            <div v-if="isFlashSale" class="flex flex-wrap items-center gap-3 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+            <div v-if="isFlashSale" class="flex flex-wrap items-center gap-2 mb-2 p-2 bg-red-50 border border-red-200 rounded-xl">
               <span class="bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-lg uppercase tracking-wider shadow-sm">
                 🔥 Vente Flash
               </span>
@@ -526,8 +536,8 @@ const whatsappLink = computed(() => {
               </span>
             </div>
             <!-- ✅ FIN VENTE FLASH -->
-            <div class="flex flex-row justify-between items-start">
-              <div class="flex flex-col gap-1.5 text-sm">
+            <div class="flex flex-row flex-wrap justify-between items-start gap-2">
+              <div class="flex flex-col gap-1 text-xs md:text-sm min-w-0">
                 <div v-if="!isExternalProduct" class="flex items-center gap-2">
                   <span class="text-gray-400">{{ $t('shop.availability') }}:</span>
                   <StockStatus :stock-status="stockStatus" />
@@ -538,40 +548,42 @@ const whatsappLink = computed(() => {
                 </div>
               </div>
 
-              <div class="flex flex-col items-end gap-2">
+              <div class="flex flex-col items-end gap-1 ml-auto">
                 <ProductPriceMax
-                  class="text-2xl md:text-4xl lg:text-5xl font-extrabold text-[#ff4f24] leading-none"
+                  class="text-xl md:text-3xl lg:text-4xl font-extrabold text-[#ff4f24] leading-none"
                   :sale-price="priceTarget?.salePrice"
                   :regular-price="priceTarget?.regularPrice"
                 />
-                <div v-if="savingsAmount > 0" class="inline-flex items-center gap-1 bg-green-50 border border-green-100 px-2 py-0.5 rounded-full">
-                  <svg class="w-3.5 h-3.5 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span class="text-[10px] md:text-xs font-semibold text-green-700 leading-none">
-                    Économiser {{ Math.round(savingsAmount) }} DH
-                  </span>
-                </div>
+                <div
+  v-if="promotionPercent > 0"
+  class="inline-flex items-center justify-center
+         bg-[#dc2626] text-white
+         px-2 py-1 rounded-[3px]
+         text-xs md:text-sm font-bold leading-none"
+>
+  PROMOTION -{{ promotionPercent }}%
+</div>
+                
               </div>
             </div>
           </div>
 
           <HookOutlet name="product.summary.afterPrice" :ctx="{ product: displayProduct }" as="div" />
-          <div class="mb-8 text-gray-600 leading-relaxed" v-html="product.shortDescription"></div>
-          <hr class="border-gray-200 my-6" />
+          <div v-if="product.shortDescription?.trim()" class="mb-2 text-sm text-gray-600 leading-snug" v-html="product.shortDescription"></div>
+          <hr class="border-gray-200 my-3" />
 
-          <form @submit.prevent="handleAddToCart" class="space-y-4">
+          <form @submit.prevent="handleAddToCart" class="space-y-2">
             <AttributeSelections
               v-if="isVariableProduct && product?.attributes?.nodes?.length && product?.variations"
-              class="mt-4 mb-6"
+              class="mt-2 mb-3"
               :attributes="product.attributes.nodes"
               :default-attributes="defaultAttributes"
               :variations="product.variations.nodes"
               @attrs-changed="updateSelectedVariations"
             />
 
-            <div class="flex flex-row gap-3">
-              <div class="flex items-center border-2 border-gray-200 rounded-lg overflow-hidden w-28 md:w-36 flex-shrink-0 focus-within:border-[#ff4f24] transition-colors bg-white">
+            <div class="flex flex-row gap-2">
+              <div class="flex items-center border-2 border-gray-200 rounded-lg overflow-hidden w-24 md:w-32 flex-shrink-0 focus-within:border-[#ff4f24] transition-colors bg-white">
                 <!-- Bouton Moins -->
                 <button 
                   type="button" 
@@ -600,11 +612,14 @@ const whatsappLink = computed(() => {
 
               <button
                 type="submit"
-                class="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-[#ff4f24] text-white font-bold rounded-lg hover:bg-[#ff4f24]/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-[#ff4f24]/20"
+                class="flex-1 min-w-0 flex items-center justify-center gap-2 px-2 py-2.5 text-sm md:text-base bg-[#ff4f24] text-white font-bold rounded-lg hover:bg-[#ff4f24]/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-[#ff4f24]/20"
                 :disabled="disabledAddToCart"
               >
                 <span v-if="addToCartLoading" class="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-                {{ $t('shop.addToCart') }}
+                <svg v-else class="w-5 h-5 shrink-0" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+                 {{ $t('shop.addToCart') }}
               </button>
             </div>
 
@@ -612,17 +627,18 @@ const whatsappLink = computed(() => {
               type="button"
               @click.prevent="handleBuyNow"
               :disabled="disabledAddToCart"
-              class="w-full flex items-center justify-center gap-2 px-4 py-3.5 bg-[#25D366] text-white font-bold rounded-lg hover:bg-[#20bd5a] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-[#25D366]/30"
+              class="w-full flex items-center justify-center gap-2 px-3 py-3 text-sm md:text-base bg-[#25D366] text-white font-bold rounded-lg hover:bg-[#20bd5a] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-[#25D366]/30"
             >
               <span v-if="addToCartLoading" class="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-              <svg v-else class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
+                             <svg v-else class="w-5 h-5 shrink-0" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 <path d="M6 7h12l2 14H4L6 7Z" />
+                 <path d="M9 9V6a3 3 0 0 1 6 0v3" />
+               </svg>
               {{ $t('shop.buyNow') || 'Acheter maintenant' }}
             </button>
           </form>
 
-          <div v-if="storeSettings.showProductCategoriesOnSingleProduct && product.productCategories" class="mt-8">
+          <div v-if="storeSettings.showProductCategoriesOnSingleProduct && product.productCategories" class="mt-4">
             <div class="grid gap-2 text-sm">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-gray-400">{{ $t('shop.category', 2) }}:</span>
@@ -639,16 +655,16 @@ const whatsappLink = computed(() => {
                 </div>
               </div>
             </div>
-            <hr class="border-gray-200 mt-6" />
+            <hr class="border-gray-200 mt-3" />
           </div>
 
-          <div class="flex flex-wrap gap-4 mt-6">
+          <div class="flex flex-wrap gap-2 mt-3">
             <WishlistButton :product />
           </div>
         </div>
       </div>
 
-      <div v-if="product.description || product.reviews" class="my-8 md:my-12">
+      <div v-if="product.description || product.reviews" class="my-4 md:my-8">
         <LazyProductTabs :product />
         <HookOutlet name="product.tabs.after" :ctx="{ product }" as="div" />
       </div>
@@ -664,7 +680,7 @@ const whatsappLink = computed(() => {
             </svg>
             Commander aussi sur WhatsApp
           </a>  -->
-      <div v-if="product.related && storeSettings.showRelatedProducts" class="my-16 md:my-24">
+      <div v-if="product.related && storeSettings.showRelatedProducts" class="my-8 md:my-16">
         <h3 class="mb-6 text-xl font-bold text-gray-900">{{ $t('shop.youMayLike') }}</h3>
         <LazyProductRow :products="product.related.nodes" class="grid-cols-2 md:grid-cols-4 lg:grid-cols-5" />
       </div>

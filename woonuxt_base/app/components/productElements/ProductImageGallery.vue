@@ -214,4 +214,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keys); window.remo
   .viewer-controls { gap: 4px; }
   .much-viewer .viewer-close { padding: 8px; }
 }
+@media (max-width: 767px) {
+  .much-gallery {
+    width: calc(100% + 12px);
+    max-width: none;
+    margin-left: -4px;
+    margin-right: -4px;
+  }
+}
 </style>
