@@ -164,7 +164,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keys); window.remo
     </div>
     <Teleport to="body">
       <div v-if="viewer" class="much-viewer" role="dialog" aria-modal="true" aria-label="Galerie plein écran">
-        <header class="viewer-header"><span>{{ index+1 }} / {{ images.length || 1 }}</span><div class="viewer-controls"><button type="button" aria-label="Réduire le zoom" @click="setZoom(zoom-.5)">−</button><button type="button" aria-label="Réinitialiser le zoom" @click="resetZoom">{{ Math.round(zoom*100) }}%</button><button type="button" aria-label="Agrandir" @click="setZoom(zoom+.5)">+</button><button ref="closeButton" type="button" aria-label="Fermer" @click="closeViewer">✕</button></div></header>
+        <header class="viewer-header"><span>{{ index+1 }} / {{ images.length || 1 }}</span><div class="viewer-controls"><button type="button" aria-label="Réduire le zoom" @click="setZoom(zoom-.5)">−</button><button type="button" aria-label="Réinitialiser le zoom" @click="resetZoom">{{ Math.round(zoom*100) }}%</button><button type="button" aria-label="Agrandir" @click="setZoom(zoom+.5)">+</button><button ref="closeButton" class="viewer-close" type="button" aria-label="Fermer la galerie et revenir au produit" @click="closeViewer"><span aria-hidden="true">✕</span> Fermer</button></div></header>
         <div ref="stage" class="viewer-stage" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @wheel.prevent="setZoom(zoom + ($event.deltaY < 0 ? .25 : -.25))" @dblclick="zoom > 1 ? resetZoom() : setZoom(2)">
           <NuxtImg :src="source(current)" :alt="current?.altText || node.name || 'Produit'" width="1600" format="webp" :quality="85" class="viewer-photo" :style="{ transform: `translate(${x}px,${y}px) scale(${zoom})` }" draggable="false" />
         </div>
@@ -190,4 +190,28 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keys); window.remo
 .gallery-slide:hover .gallery-open,.gallery-open:focus-visible{opacity:1}
 @media(pointer:coarse){.gallery-open{opacity:1;width:30px;height:30px;background:#ffffffb3}}
 .much-viewer{position:fixed;inset:0;z-index:99999;background:#111;color:white;display:flex;flex-direction:column;height:100%;height:100dvh;overscroll-behavior:contain}.viewer-header,.viewer-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;flex-shrink:0}.viewer-header{padding-top:max(12px,env(safe-area-inset-top))}.viewer-footer{padding-bottom:max(12px,env(safe-area-inset-bottom));font-size:12px;text-align:center}.viewer-controls{display:flex;gap:6px}.much-viewer button{min-width:40px;min-height:40px;padding:6px;background:#333;border-radius:8px;color:white}.much-viewer button:disabled{opacity:.3}.viewer-stage{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none}.viewer-photo{width:100%;height:100%;object-fit:contain;pointer-events:none;transform-origin:center}.viewer-footer button{font-size:26px}
+
+/* Bouton de fermeture clairement identifiable */
+.much-viewer .viewer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.much-viewer .viewer-close:hover { background: #b91c1c; }
+.much-viewer .viewer-close:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (max-width: 360px) {
+  .viewer-header { padding-left: 8px; padding-right: 8px; gap: 4px; }
+  .viewer-controls { gap: 4px; }
+  .much-viewer .viewer-close { padding: 8px; }
+}
 </style>
