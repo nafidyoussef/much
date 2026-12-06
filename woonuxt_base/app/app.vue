@@ -1,56 +1,19 @@
-
 <script setup lang="ts">
 import AppToolBar from './components/generalElements/AppToolBar.vue';
-import { onMounted, onBeforeUnmount } from 'vue';
+import { onMounted } from 'vue';
 
 const route = useRoute();
-
 const { isShowingCart, toggleCart } = useCart();
-
-const {
-  isShowingMobileMenu,
-  toggleMobileMenu,
-  addBodyClass,
-  removeBodyClass,
-} = useHelpers();
-
+const { isShowingMobileMenu, toggleMobileMenu, addBodyClass, removeBodyClass } = useHelpers();
 const config = useRuntimeConfig();
 
-const primaryColor = computed(
-  () => config.public.PRIMARY_COLOR || '#7f54b2',
-);
-
+const primaryColor = computed(() => config.public.PRIMARY_COLOR || '#7f54b2');
 const safePrimaryColor = computed(() => {
   const color = String(primaryColor.value).trim();
-
-  return /^#[0-9a-f]{6}$/i.test(color) ||
-    /^#[0-9a-f]{3}$/i.test(color)
-    ? color
-    : '#7f54b2';
+  return /^#[0-9a-f]{6}$/i.test(color) || /^#[0-9a-f]{3}$/i.test(color) ? color : '#7f54b2';
 });
 
-// ============================================================
-// ANALYTICS TYPES
-// ============================================================
-
-type AnalyticsWindow = Window & {
-  dataLayer?: any[];
-  __analyticsLoaded?: boolean;
-  __speedInsightsLoaded?: boolean;
-  si?: (...args: any[]) => void;
-  siq?: any[];
-};
-
-if (import.meta.client) {
-  const w = window as AnalyticsWindow;
-  w.dataLayer = w.dataLayer || [];
-}
-
 useOrderAttribution();
-
-// ============================================================
-// CART & MOBILE MENU
-// ============================================================
 
 const closeCartAndMenu = () => {
   toggleCart(false);
@@ -58,172 +21,93 @@ const closeCartAndMenu = () => {
 };
 
 watch([isShowingCart, isShowingMobileMenu], () => {
-  if (isShowingCart.value || isShowingMobileMenu.value) {
-    addBodyClass('overflow-hidden');
-  } else {
-    removeBodyClass('overflow-hidden');
-  }
+  isShowingCart.value || isShowingMobileMenu.value
+    ? addBodyClass('overflow-hidden')
+    : removeBodyClass('overflow-hidden');
 });
 
-watch(
-  () => route.path,
-  () => closeCartAndMenu(),
-);
+watch(() => route.path, () => closeCartAndMenu());
+
 
 // ============================================================
-// ANALYTICS — PERFORMANCE FIRST
+// ✅ ANALYTICS — Loaded AFTER hydration / first interaction
 // ============================================================
-
-const GTM_ID = 'GTM-PGQNM7T6';
-
-let analyticsTimer: ReturnType<typeof setTimeout>;
-let insightsTimer: ReturnType<typeof setTimeout>;
-let idleId: number | undefined;
-let pageLoadHandler: (() => void) | undefined;
-
-const loadGTM = () => {
-  const w = window as AnalyticsWindow;
-
-  if (w.__analyticsLoaded) return;
-
-  if (document.getElementById('much-gtm')) return;
-
-  w.__analyticsLoaded = true;
-  w.dataLayer = w.dataLayer || [];
-
-  w.dataLayer.push({
-    'gtm.start': Date.now(),
-    event: 'gtm.js',
-  });
-
-  const script = document.createElement('script');
-
-  script.id = 'much-gtm';
-  script.async = true;
-  script.src =
-    `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
-
-  script.setAttribute('fetchpriority', 'low');
-
-  script.onerror = () => {
-    w.__analyticsLoaded = false;
-    script.remove();
-  };
-
-  document.head.appendChild(script);
-};
-
+// GTM (and everything it fires: GA4, Facebook Pixel, etc.)
+// is deferred so it never blocks the header render.
+// It triggers on the first user interaction OR after 3s idle.
 // ============================================================
-// VERCEL SPEED INSIGHTS — INDEPENDENT
-// ============================================================
-
-const loadSpeedInsights = () => {
-  const w = window as AnalyticsWindow;
-
-  if (w.__speedInsightsLoaded) return;
-
-  if (document.getElementById('much-speed-insights')) return;
-
-  w.__speedInsightsLoaded = true;
-
-  w.si = w.si || function (...args: any[]) {
-    (w.siq = w.siq || []).push(args);
-  };
-
-  const script = document.createElement('script');
-
-  script.id = 'much-speed-insights';
-  script.src =
-    'https://va.vercel-scripts.com/v1/speed-insights/script.js';
-
-  script.async = true;
-  script.setAttribute('fetchpriority', 'low');
-
-  script.onerror = () => {
-    w.__speedInsightsLoaded = false;
-    script.remove();
-  };
-
-  document.head.appendChild(script);
-};
-
-// ============================================================
-// SCHEDULE AFTER FULL PAGE LOAD
-// ============================================================
-
 onMounted(() => {
-  const ua = navigator.userAgent;
+  // Guard: only run once
+  if (typeof window === 'undefined') return;
+  if ((window as any).__analyticsLoaded) return;
 
-  const isInAppBrowser =
-    /FBAN|FBAV|FB_IAB|Instagram|FB4A|FBIOS/i.test(ua);
+  const loadAnalytics = () => {
+    if ((window as any).__analyticsLoaded) return;
+    (window as any).__analyticsLoaded = true;
 
-  const analyticsDelay = isInAppBrowser ? 7000 : 4000;
+    // ---- GTM ----
+    (window as any).dataLayer = (window as any).dataLayer || [];
+    const gtmScript = document.createElement('script');
+    gtmScript.innerHTML = `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+      new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+      j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+      'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+      })(window,document,'script','dataLayer','GTM-PGQNM7T6');`;
+    document.head.appendChild(gtmScript);
 
-  const scheduleAnalytics = () => {
-    analyticsTimer = setTimeout(() => {
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(
-          () => loadGTM(),
-          { timeout: 3000 },
-        );
-      } else {
-        loadGTM();
-      }
-    }, analyticsDelay);
+    // ---- Vercel Speed Insights ----
+    const siStub = document.createElement('script');
+    siStub.innerHTML =
+      'window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };';
+    document.head.appendChild(siStub);
 
-    insightsTimer = setTimeout(() => {
-      loadSpeedInsights();
-    }, analyticsDelay + 5000);
+    const siScript = document.createElement('script');
+    siScript.src = 'https://va.vercel-scripts.com/v1/speed-insights/script.js';
+    siScript.defer = true;
+    document.head.appendChild(siScript);
   };
 
-  if (document.readyState === 'complete') {
-    scheduleAnalytics();
-  } else {
-    pageLoadHandler = scheduleAnalytics;
-
-    window.addEventListener(
-      'load',
-      pageLoadHandler,
-      { once: true },
+  // Trigger on first interaction
+  const events = ['scroll', 'click', 'touchstart', 'keydown', 'pointerdown'];
+  const triggerLoad = () => {
+    events.forEach((e) =>
+      window.removeEventListener(e, triggerLoad, { capture: true } as any),
     );
-  }
+    loadAnalytics();
+  };
+  events.forEach((e) =>
+    window.addEventListener(e, triggerLoad, { once: true, passive: true, capture: true }),
+  );
+
+  // Fallback: load after 3s if user does nothing
+  setTimeout(triggerLoad, 3000);
 });
 
 // ============================================================
-// CLEANUP
+// HEAD — only cheap hints + theme color. No blocking scripts.
 // ============================================================
-
-onBeforeUnmount(() => {
-  clearTimeout(analyticsTimer);
-  clearTimeout(insightsTimer);
-
-  if (pageLoadHandler) {
-    window.removeEventListener('load', pageLoadHandler);
-  }
-
-  if (
-    idleId !== undefined &&
-    typeof window.cancelIdleCallback === 'function'
-  ) {
-    window.cancelIdleCallback(idleId);
-  }
-});
-
-// ============================================================
-// HEAD — MINIMAL
-// ============================================================
-
-useHead(() => ({
-  titleTemplate: '%s',
-
+useHead({
+  link: [
+    { rel: 'preconnect', href: 'https://www.googletagmanager.com' },
+    { rel: 'dns-prefetch', href: 'https://www.googletagmanager.com' },
+    { rel: 'preconnect', href: 'https://connect.facebook.net' },
+    { rel: 'dns-prefetch', href: 'https://connect.facebook.net' },
+    { rel: 'preconnect', href: 'https://va.vercel-scripts.com' },
+  ],
+  titleTemplate: `%s`,
   style: [
     {
-      key: 'much-primary-color',
-      innerHTML:
-        `:root { --color-primary: ${safePrimaryColor.value}; }`,
+      innerHTML: `:root { --color-primary: ${safePrimaryColor.value}; }`,
     },
   ],
-}));
+  // ✅ No scripts here — everything moves to onMounted
+  noscript: [
+    {
+      innerHTML: `<iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PGQNM7T6" height="0" width="0" style="display:none;visibility:hidden" loading="lazy"></iframe>`,
+      tagPosition: 'bodyOpen',
+    },
+  ],
+});
 </script>
 
 <template>
